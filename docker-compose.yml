@@ -1,0 +1,70 @@
+version: "3.9"
+
+services:
+  loki:
+    image: grafana/loki:2.9.4
+    command: -config.file=/etc/loki/config/loki-config.yml
+    ports:
+      - "3100:3100"
+    volumes:
+      - ./loki/config:/etc/loki/config
+      - ./loki/data:/loki
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3100/ready"]
+      interval: 10s
+      timeout: 3s
+      retries: 20
+
+  grafana:
+    image: grafana/grafana:10.4.5
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./grafana/provisioning/datasources:/etc/grafana/provisioning/datasources
+    depends_on:
+      loki:
+        condition: service_healthy
+
+  promtail:
+    image: grafana/promtail:2.9.4
+    command: -config.file=/etc/promtail/config/promtail-config.yml
+    volumes:
+      - ./promtail/config:/etc/promtail/config
+      - ./promtail/positions:/positions
+      - /var/run/docker.sock:/var/run/docker.sock   
+    depends_on:
+      loki:
+        condition: service_started
+    ports:
+      - "9080:9080"   
+  app-a:
+    build: ./services/app-a
+    environment:
+      SERVICE_NAME: app-a
+      SERVICE_B_URL: "http://app-b:8000"
+      ENV: dev
+    ports:
+      - "8001:8000"
+    labels:
+      log.scrape: "true"
+      service: "app-a"
+      env: "dev"
+
+  app-b:
+    build: ./services/app-b
+    environment:
+      SERVICE_NAME: app-b
+      ENV: dev
+    ports:
+      - "8002:8000"
+    labels:
+      log.scrape: "true"
+      service: "app-b"
+      env: "dev"
+
+networks:
+  default:
+    name: fastapi-logs-net
